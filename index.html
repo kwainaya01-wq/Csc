@@ -1452,7 +1452,7 @@
           totalPrice: totalServicePrice,
           customer: name,
           phone: phone,
-          email: email,
+          email: email.toLowerCase(),
           correctionRemark: custRemark,
           advance: advance,
           balanceDue: balanceDue,
@@ -1547,6 +1547,12 @@
       });
     }
 
+        function escapeHTML(str) {
+      return String(str || "").replace(/[&<>"']/g, function(m) {
+        return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[m];
+      });
+    }
+
     function trackPNR() {
       var inputEl = document.getElementById("pnrInput");
       var rawInput = inputEl.value.trim().toUpperCase();
@@ -1570,69 +1576,68 @@
       errorBox.style.color = "var(--primary, #1e3a8a)";
       errorBox.style.display = "block";
 
-      fetch("https://sarvice-e085a-default-rtdb.firebaseio.com/orders.json")
-        .then(function (res) { return res.json(); })
-        .then(function (ordersData) {
-          errorBox.style.display = "none";
-          errorBox.style.color = "";
-
-          if (!ordersData) {
-            errorBox.innerText = '❌ No record found for "' + rawInput + '". Please check your details.';
-            errorBox.style.display = "block";
-            return;
-          }
-
-          if (ordersData[rawInput]) {
-            displaySingleProgress(ordersData[rawInput]);
-            return;
-          }
-
-          var matchingOrders = [];
-          Object.keys(ordersData).forEach(function (key) {
-            var item = ordersData[key];
-            if (item && item.phone && item.phone.indexOf(rawInput) !== -1) {
-              matchingOrders.push(item);
+      if (rawInput.indexOf("WE-") === 0) {
+        firebase.database().ref("orders/" + rawInput).once("value")
+          .then(function(snapshot) {
+            errorBox.style.display = "none";
+            errorBox.style.color = "";
+            var orderData = snapshot.val();
+            if (!orderData) {
+              errorBox.innerText = '❌ No record found for "' + rawInput + '". Please check your details.';
+              errorBox.style.display = "block";
+              return;
             }
-          });
-
-          if (matchingOrders.length === 0) {
-            errorBox.innerText = '❌ No record found for "' + rawInput + '". Please check your details.';
+            displaySingleProgress(orderData);
+          })
+          .catch(function(err) {
+            console.error(err);
+            errorBox.innerText = "⚠️ Cloud connection failed. Please check internet connection.";
             errorBox.style.display = "block";
-            return;
-          }
-
-          historyList.style.display = "block";
-          cardsContainer.innerHTML = matchingOrders.map(function (ord) {
-            return '<div class="history-card">' +
-              '<div class="history-meta">' +
-              '<strong>' + ord.service + '</strong>' +
-              '<span>PNR: <strong>' + ord.pnr + '</strong></span>' +
-              '<span>Advance: ₹' + (ord.advance || ord.price) +
-              (ord.balanceDue > 0 ? ' | <span style="color:#b91c1c; font-weight:700;">Balance Due: ₹' + ord.balanceDue + '</span>' : ' | (Fully Paid)') +
-              '</span>' +
-              '</div>' +
-              '<button class="btn-track-item" data-pnr="' + ord.pnr + '" type="button">Track Status</button>' +
-              '</div>';
-          }).join("");
-
-          cardsContainer.querySelectorAll(".btn-track-item").forEach(function (btn) {
-            btn.addEventListener("click", function () {
-              var pnrKey = this.getAttribute("data-pnr");
-              if (ordersData[pnrKey]) {
-                displaySingleProgress(ordersData[pnrKey]);
-              }
-            });
           });
+      } else {
+        firebase.database().ref("orders").orderByChild("phone").equalTo(rawInput).once("value")
+          .then(function(snapshot) {
+            errorBox.style.display = "none";
+            errorBox.style.color = "";
+            var ordersData = snapshot.val();
+            if (!ordersData) {
+              errorBox.innerText = '❌ No record found for "' + rawInput + '". Please check your details.';
+              errorBox.style.display = "block";
+              return;
+            }
 
-          historyList.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        })
-        .catch(function (err) {
-          console.error(err);
-          errorBox.innerText = "⚠️ Cloud connection failed. Please check internet connection.";
-          errorBox.style.display = "block";
-        });
-    }
+            var matchingOrders = Object.keys(ordersData).map(function(k) { return ordersData[k]; });
+            historyList.style.display = "block";
+            cardsContainer.innerHTML = matchingOrders.map(function (ord) {
+              return '<div class="history-card">' +
+                '<div class="history-meta">' +
+                '<strong>' + escapeHTML(ord.service) + '</strong>' +
+                '<span>PNR: <strong>' + escapeHTML(ord.pnr) + '</strong></span>' +
+                '<span>Advance: ₹' + escapeHTML(ord.advance || ord.price) +
+                (ord.balanceDue > 0 ? ' | <span style="color:#b91c1c; font-weight:700;">Balance Due: ₹' + escapeHTML(ord.balanceDue) + '</span>' : ' | (Fully Paid)') +
+                '</span>' +
+                '</div>' +
+                '<button class="btn-track-item" data-pnr="' + escapeHTML(ord.pnr) + '" type="button">Track Status</button>' +
+                '</div>';
+            }).join("");
 
+            cardsContainer.querySelectorAll(".btn-track-item").forEach(function (btn) {
+              btn.addEventListener("click", function () {
+                var pnrKey = this.getAttribute("data-pnr");
+                if (ordersData[pnrKey]) {
+                  displaySingleProgress(ordersData[pnrKey]);
+                }
+              });
+            });
+
+            historyList.scrollIntoView({ behavior: "smooth", block: "nearest" });
+          })
+          .catch(function(err) {
+            console.error(err);
+            errorBox.innerText = "⚠️ Cloud connection failed. Please check internet connection.";
+            errorBox.style.display = "block";
+          });
+      }
     document.getElementById("pnrInput").addEventListener("input", function () {
       var val = this.value.trim().toUpperCase();
       if (val === "WE") {
@@ -1875,60 +1880,47 @@
       loadUserOrders();
     }
 
-    function loadUserOrders() {
+        function loadUserOrders() {
       const container = document.getElementById("userOrdersContainer");
-      if (!currentUserId) {
+      const user = firebase.auth().currentUser;
+      if (!user || !user.email) {
         container.innerHTML = '<p style="text-align:center; color:#ef4444;">Please login to view your orders.</p>';
         return;
       }
 
       container.innerHTML = '<p style="text-align:center; color:var(--text-muted); font-size:0.9rem;">🔄 Fetching your orders...</p>';
 
-      fetch("https://sarvice-e085a-default-rtdb.firebaseio.com/orders.json")
-        .then(res => res.json())
-        .then(data => {
+      firebase.database().ref("orders")
+        .orderByChild("email")
+        .equalTo(user.email.toLowerCase())
+        .once("value")
+        .then(snapshot => {
+          const data = snapshot.val();
           if (!data) {
-            container.innerHTML = '<p style="text-align:center; color:var(--text-muted);">Abhi tak aapka koi order nahi hai.</p>';
-            return;
-          }
-
-          const myOrders = [];
-          const userEmail = (firebase.auth().currentUser && firebase.auth().currentUser.email) ? firebase.auth().currentUser.email.toLowerCase() : "";
-
-          Object.keys(data).forEach(pnrKey => {
-            const ord = data[pnrKey];
-            if (!ord) return;
-            
-            if (ord.userId === currentUserId || (userEmail && ord.email && ord.email.toLowerCase() === userEmail)) {
-              myOrders.push(ord);
-            }
-          });
-
-          if (myOrders.length === 0) {
             container.innerHTML = '<p style="text-align:center; color:var(--text-muted); padding:20px 0;">Aapka koi purana order nahi mila.<br><small>Naya order karne par yaha auto dikhayi dega.</small></p>';
             return;
           }
 
-          myOrders.reverse();
+          const myOrders = Object.keys(data).map(pnrKey => data[pnrKey]).reverse();
 
           container.innerHTML = myOrders.map(ord => {
             const isPaid = (ord.balanceDue === 0);
             return `
               <div class="history-card" style="display:flex; justify-content:space-between; align-items:center; padding:14px; margin-bottom:10px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px;">
                 <div>
-                  <strong style="color:var(--dark); font-size:0.95rem;">${ord.service}</strong>
+                  <strong style="color:var(--dark); font-size:0.95rem;">${escapeHTML(ord.service)}</strong>
                   <div style="font-size:0.8rem; color:var(--text-muted); margin-top:4px;">
-                    PNR: <strong style="color:var(--primary);">${ord.pnr}</strong> | Date: ${ord.dateFormatted || "-"}
+                    PNR: <strong style="color:var(--primary);">${escapeHTML(ord.pnr)}</strong> | Date: ${escapeHTML(ord.dateFormatted || "-")}
                   </div>
                   <div style="font-size:0.8rem; margin-top:4px;">
-                    Paid: <strong>₹${ord.advance || ord.price}</strong> 
-                    ${isPaid ? '<span style="color:#15803d; font-weight:700;"> (Fully Paid)</span>' : `<span style="color:#b91c1c; font-weight:700;"> | Due: ₹${ord.balanceDue}</span>`}
+                    Paid: <strong>₹${escapeHTML(ord.advance || ord.price)}</strong> 
+                    ${isPaid ? '<span style="color:#15803d; font-weight:700;"> (Fully Paid)</span>' : `<span style="color:#b91c1c; font-weight:700;"> | Due: ₹${escapeHTML(ord.balanceDue)}</span>`}
                   </div>
                   <div style="font-size:0.8rem; margin-top:4px;">
-                    Status: <span style="font-weight:700; color:#0284c7;">${ord.status || "In Progress"}</span>
+                    Status: <span style="font-weight:700; color:#0284c7;">${escapeHTML(ord.status || "In Progress")}</span>
                   </div>
                 </div>
-                <button type="button" class="btn-track-item" onclick="viewOrderDetails('${ord.pnr}')" style="background:var(--primary); color:#fff; border:none; padding:8px 14px; border-radius:8px; font-weight:700; font-size:0.8rem; cursor:pointer;">
+                <button type="button" class="btn-track-item" onclick="viewOrderDetails('${escapeHTML(ord.pnr)}')" style="background:var(--primary); color:#fff; border:none; padding:8px 14px; border-radius:8px; font-weight:700; font-size:0.8rem; cursor:pointer;">
                   View Live Status
                 </button>
               </div>
@@ -1939,7 +1931,8 @@
           console.error(err);
           container.innerHTML = '<p style="text-align:center; color:#ef4444;">Orders load karne mein problem aayi. Internet check karein.</p>';
         });
-    }
+        }
+      
 
     function viewOrderDetails(pnr) {
       showScreen('track');
