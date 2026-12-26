@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dukan OTP Test</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; max-width: 480px; margin: auto; }
+    input, button { width: 100%; padding: 10px; margin-top: 8px; box-sizing: border-box; font-size: 16px; }
+    #recaptcha-container { margin-top: 12px; min-height: 70px; }
+    pre { background: #111; color: #0f0; padding: 12px; margin-top: 14px; min-height: 90px; white-space: pre-wrap; word-break: break-word; border-radius: 6px; }
+  </style>
+</head>
+<body>
+  <h3>Dukan OTP Test (dukan-1141c)</h3>
+  <input id="phone" type="tel" value="+919382870453" />
+  <button id="sendBtn" type="button">Send OTP</button>
+
+  <input id="otp" type="text" placeholder="Enter 6-digit OTP" />
+  <button id="verifyBtn" type="button">Verify OTP</button>
+
+  <div id="recaptcha-container"></div>
+  <pre id="log">Ready...</pre>
+
+  <script type="module">
+    const logEl = document.getElementById("log");
+    const log = (msg) => { logEl.textContent += "\n" + msg; };
+
+    window.addEventListener("error", (e) => log("JS ERROR: " + e.message));
+    window.addEventListener("unhandledrejection", (e) => log("PROMISE ERROR: " + (e.reason?.message || e.reason)));
+
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getAuth,
+      RecaptchaVerifier,
+      signInWithPhoneNumber
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyAxJuflfGTS0kJ2eu4WJm6zQye89JIKlaQ",
+      authDomain: "dukan-1141c.firebaseapp.com",
+      databaseURL: "https://dukan-1141c-default-rtdb.firebaseio.com",
+      projectId: "dukan-1141c",
+      storageBucket: "dukan-1141c.firebasestorage.app",
+      appId: "1:25240786891:android:4c0f76f2abe7ba4300884e"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const auth = getAuth(app);
+    let confirmationResult = null;
+    let verifier = null;
+
+    try {
+      verifier = new RecaptchaVerifier(auth, "recaptcha-container", {
+        size: "normal",
+        callback: () => log("reCAPTCHA solved"),
+        "expired-callback": () => log("reCAPTCHA expired")
+      });
+      verifier.render().then(() => log("reCAPTCHA rendered")).catch((e) => log("RENDER ERR: " + e.message));
+    } catch (e) {
+      log("VERIFIER ERR: " + e.message);
+    }
+
+    document.getElementById("sendBtn").addEventListener("click", async () => {
+      const phone = document.getElementById("phone").value.trim();
+      log("Sending OTP to " + phone + "...");
+      try {
+        confirmationResult = await signInWithPhoneNumber(auth, phone, verifier);
+        log("OTP Sent!");
+      } catch (e) {
+        log("SEND ERR: " + (e.code || "") + " -> " + (e.message || e));
+      }
+    });
+
+    document.getElementById("verifyBtn").addEventListener("click", async () => {
+      if (!confirmationResult) {
+        log("Pehle Send OTP dabao.");
+        return;
+      }
+      const code = document.getElementById("otp").value.trim();
+      try {
+        const res = await confirmationResult.confirm(code);
+        log("Verified! UID: " + res.user.uid);
+      } catch (e) {
+        log("VERIFY ERR: " + (e.code || "") + " -> " + (e.message || e));
+      }
+    });
+  </script>
+</body>
+</html>
